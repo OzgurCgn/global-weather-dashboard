@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0b0b" />
+  <title>Küresel Hava Durumu</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"> 
+
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      padding: 20px;
+      color: #333;
+      overflow-x: hidden;
+      background: #000;
+    }
+
+    /* Gerçek fade için 2 arka plan katmanı */
+    .bg-layer {
+      position: fixed;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      background-attachment: fixed;
+      opacity: 0;
+      transition: opacity 700ms ease-in-out;
+      z-index: -3;
+      will-change: opacity;
+    }
+    #bgA { opacity: 1; }
+    #bgB { opacity: 0; }
+
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: -2;
+    }
+
+    .header {
+      text-align: center;
+      margin-bottom: 20px;
+      color: white;
+      text-shadow: 2px 2px 8px rgba(0,0,0,0.5);
+      position: relative;
+    }
+
+    #searchInput {
+      padding: 12px;
+      width: min(80%, 420px);
+      border: none;
+      border-radius: 10px;
+      font-size: 16px;
+      outline: none;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    }
+
+    #lastUpdateText {
+      text-align: center;
+      color: #f0f0f0;
+      font-size: 13px;
+      margin-top: 10px;
+      text-shadow: 1px 1px 3px rgba(0,0,0,0.5);
+    }
+
+    .weather-container {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 20px;
+      justify-content: center;
+    }
+
+    .card {
+      background: rgba(255, 255, 255, 0.95);
+      padding: 18px;
+      border-radius: 14px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      width: 250px;
+      text-align: center;
+    }
+
+    .random-view { text-align: center; margin-top: 20px; position: relative; }
+
+    .city-title {
+      font-size: 38px;
+      font-weight: 800;
+      color: white;
+      margin-bottom: 18px;
+      text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+    }
+
+    .slider-wrapper {
+        display: flex;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        gap: 18px;
+        padding: 10px 0;
+        width: 100%;
+        max-width: 360px;
+        margin: 0 auto;
+        scroll-behavior: smooth;
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+        overscroll-behavior-x: contain;
+    }
+
+    .slider-wrapper::-webkit-scrollbar { display: none; }
+
+    .day-box {
+        flex: 0 0 100%; 
+        scroll-snap-align: center; 
+        scroll-snap-stop: always; /* MOBİLDE ASLA İKİ KUTU ATLAMAMASI İÇİN FREN */
+        background: rgba(255, 255, 255, 0.98);
+        padding: 40px 20px;
+        border-radius: 20px;
+        box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+        box-sizing: border-box;
+        user-select: none; 
+    }
+
+    .day-box h3 {
+      margin-top: 0;
+      color: #555;
+      font-size: 22px;
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .emoji-large { font-size: 70px; margin: 15px 0; }
+    .temp-large { font-size: 40px; font-weight: bold; color: #222; }
+    .today-temp { color: #ff6f00; font-size: 48px; }
+
+    /* Mobil düzen */
+    @media (max-width: 480px) {
+      body { padding: 14px; }
+      .city-title { font-size: 30px; margin-bottom: 14px; }
+      .day-box { padding: 34px 18px; }
+      .emoji-large { font-size: 62px; }
+      .temp-large { font-size: 36px; }
+      .today-temp { font-size: 44px; }
+      .card { width: min(92vw, 320px); }
+      .slider-wrapper { max-width: min(92vw, 360px); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .bg-layer { transition: none; }
+      .slider-wrapper { scroll-behavior: auto; }
+    }
+  </style>
+</head>
+
+<body>
+  <div id="bgA" class="bg-layer"></div>
+  <div id="bgB" class="bg-layer"></div>
+  <div class="overlay"></div>
+
+  <div class="header">
+    <h1>🌍 Küresel Hava Durumu Ağı</h1>
+    <input type="text" id="searchInput" placeholder="Ülke veya başkent ara...">
+    <p id="lastUpdateText">Bekleniyor...</p>
+  </div>
+
+  <div id="weatherContainer"></div>
+
+  <script>
+    const cities = [
+      { city: "Ankara", country: "Türkiye", lat: 39.9208, lon: 32.8541 },
+      { city: "Londra", country: "İngiltere", lat: 51.5074, lon: -0.1278 },
+      { city: "Tokyo", country: "Japonya", lat: 35.6895, lon: 139.6917 },
+      { city: "Paris", country: "Fransa", lat: 48.8566, lon: 2.3522 },
+      { city: "Berlin", country: "Almanya", lat: 52.5200, lon: 13.4050 },
+      { city: "Washington", country: "ABD", lat: 38.8951, lon: -77.0364 },
+      { city: "Roma", country: "İtalya", lat: 41.9028, lon: 12.4964 },
+      { city: "Madrid", country: "İspanya", lat: 40.4168, lon: -3.7038 },
+      { city: "Moskova", country: "Rusya", lat: 55.7558, lon: 37.6173 },
+      { city: "Pekin", country: "Çin", lat: 39.9042, lon: 116.4074 },
+      { city: "Ottava", country: "Kanada", lat: 45.4215, lon: -75.6972 },
+      { city: "Canberra", country: "Avustralya", lat: -35.2809, lon: 149.1300 },
+      { city: "Yeni Delhi", country: "Hindistan", lat: 28.6139, lon: 77.2090 },
+      { city: "Brasilia", country: "Brezilya", lat: -15.7801, lon: -47.9292 },
+      { city: "Buenos Aires", country: "Arjantin", lat: -34.6037, lon: -58.3816 },
+      { city: "Kahire", country: "Mısır", lat: 30.0444, lon: 31.2357 },
+      { city: "Pretoria", country: "Güney Afrika", lat: -25.7479, lon: 28.2293 },
+      { city: "Riyad", country: "Suudi Arabistan", lat: 24.7136, lon: 46.6753 },
+      { city: "Seul", country: "Güney Kore", lat: 37.5665, lon: 126.9780 },
+      { city: "Meksiko", country: "Meksika", lat: 19.4326, lon: -99.1332 },
+      { city: "Cakarta", country: "Endonezya", lat: -6.2088, lon: 106.8456 },
+      { city: "Bangkok", country: "Tayland", lat: 13.7563, lon: 100.5018 },
+      { city: "Hanoi", country: "Vietnam", lat: 21.0285, lon: 105.8542 },
+      { city: "Atina", country: "Yunanistan", lat: 37.9838, lon: 23.7275 },
+      { city: "Stockholm", country: "İsveç", lat: 59.3293, lon: 18.0686 },
+      { city: "Oslo", country: "Norveç", lat: 59.9139, lon: 10.7522 },
+      { city: "Kopenhag", country: "Danimarka", lat: 55.6761, lon: 12.5683 },
+      { city: "Helsinki", country: "Finlandiya", lat: 60.1695, lon: 24.9354 },
+      { city: "Amsterdam", country: "Hollanda", lat: 52.3676, lon: 4.9041 },
+      { city: "Brüksel", country: "Belçika", lat: 50.8503, lon: 4.3517 },
+      { city: "Viyana", country: "Avusturya", lat: 48.2082, lon: 16.3738 },
+      { city: "Bern", country: "İsviçre", lat: 46.9480, lon: 7.4474 },
+      { city: "Lizbon", country: "Portekiz", lat: 38.7223, lon: -9.1393 },
+      { city: "Dublin", country: "İrlanda", lat: 53.3498, lon: -6.2603 },
+      { city: "Varşova", country: "Polonya", lat: 52.2297, lon: 21.0122 },
+      { city: "Prag", country: "Çekya", lat: 50.0880, lon: 14.4208 },
+      { city: "Budapeşte", country: "Macaristan", lat: 47.4979, lon: 19.0402 },
+      { city: "Bükreş", country: "Romanya", lat: 44.4268, lon: 26.1025 },
+      { city: "Sofya", country: "Bulgaristan", lat: 42.6977, lon: 23.3219 },
+      { city: "Belgrad", country: "Sırbistan", lat: 44.7866, lon: 20.4489 },
+      { city: "Kiev", country: "Ukrayna", lat: 50.4501, lon: 30.5234 },
+      { city: "Bakü", country: "Azerbaycan", lat: 40.4093, lon: 49.8671 },
+      { city: "Tahran", country: "İran", lat: 35.6892, lon: 51.3890 },
+      { city: "Bağdat", country: "Irak", lat: 33.3152, lon: 44.3661 },
+      { city: "İslamabad", country: "Pakistan", lat: 33.6844, lon: 73.0479 },
+      { city: "Kabil", country: "Afganistan", lat: 34.5553, lon: 69.2000 },
+      { city: "Wellington", country: "Yeni Zelanda", lat: -41.2865, lon: 174.7762 },
+      { city: "Bogota", country: "Kolombiya", lat: 4.7110, lon: -74.0721 },
+      { city: "Lima", country: "Peru", lat: -12.0464, lon: -77.0428 },
+      { city: "Santiago", country: "Şili", lat: -33.4489, lon: -70.6693 }
+    ];
+
+    let allWeatherData = [];
+    const container = document.getElementById('weatherContainer');
+    const searchInput = document.getElementById('searchInput');
+    const lastUpdateText = document.getElementById('lastUpdateText');
+
+    // Rotation
+    let rotationTimer = null;
+
+    // Background fade layers
+    const bgA = document.getElementById("bgA");
+    const bgB = document.getElementById("bgB");
+    let activeBg = "A";
+
+    // Cache
+    const CACHE_KEY = "WEATHER_CACHE_V1";
+    const CACHE_TTL_MS = 30 * 60 * 1000; // 30 dk
+
+    // ✅ Local arka planlar
+    function getBackgroundUrl(code) {
+      const c = Number(code);
+
+      if (c === 0) return `url("./assets/bg/sunny.webp")`;
+      if (c >= 1 && c <= 3) return `url("./assets/bg/cloudy.webp")`;
+      if (c === 45 || c === 48) return `url("./assets/bg/fog.webp")`;
+      if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return `url("./assets/bg/rain.webp")`;
+      if ((c >= 71 && c <= 77) || (c >= 85 && c <= 86)) return `url("./assets/bg/snow.webp")`;
+      if (c >= 95 && c <= 99) return `url("./assets/bg/storm.webp")`;
+
+      return `url("./assets/bg/cloudy.webp")`;
+    }
+
+    const bgFiles = [
+      "./assets/bg/sunny.webp",
+      "./assets/bg/cloudy.webp",
+      "./assets/bg/fog.webp",
+      "./assets/bg/rain.webp",
+      "./assets/bg/snow.webp",
+      "./assets/bg/storm.webp"
+    ];
+    function preloadBackgrounds() {
+      bgFiles.forEach(src => { const img = new Image(); img.src = src; });
+    }
+
+    // gerçek fade
+    function setBackgroundByCode(code) {
+      const bg = getBackgroundUrl(code);
+
+      const next = (activeBg === "A") ? bgB : bgA;
+      const cur  = (activeBg === "A") ? bgA : bgB;
+
+      next.style.backgroundImage = bg;
+      next.style.opacity = "1";
+      cur.style.opacity = "0";
+
+      activeBg = (activeBg === "A") ? "B" : "A";
+    }
+
+    function getWeatherEmoji(code) {
+      const c = Number(code);
+      if (c === 0) return "☀️";
+      if (c >= 1 && c <= 3) return "⛅";
+      if (c >= 45 && c <= 48) return "🌫️";
+      if (c >= 51 && c <= 67) return "🌧️";
+      if (c >= 71 && c <= 77) return "❄️";
+      if (c >= 80 && c <= 82) return "🌦️";
+      if (c >= 95 && c <= 99) return "⛈️";
+      return "☁️";
+    }
+
+    function displayGridWeather(data) {
+      stopRotation();
+      container.innerHTML = "";
+      container.className = "weather-container";
+
+      if (data.length === 0) {
+        container.innerHTML = "<p style='color: white;'>Aradığınız kriterde sonuç bulunamadı.</p>";
+        return;
+      }
+
+      data.forEach(item => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <h2>${item.city}, ${item.country}</h2>
+          <p><strong>Dün:</strong> ${item.yesterday}°C ${item.yesterdayEmoji}</p>
+          <p><strong>Bugün:</strong> ${item.today}°C ${item.todayEmoji}</p>
+          <p><strong>Yarın:</strong> ${item.tomorrow}°C ${item.tomorrowEmoji}</p>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function showRandomCity() {
+      if (allWeatherData.length === 0 || searchInput.value.trim() !== "") return;
+
+      const item = allWeatherData[Math.floor(Math.random() * allWeatherData.length)];
+      setBackgroundByCode(item.todayCode);
+
+      container.className = "";
+      container.innerHTML = `
+        <div class="random-view">
+          <div class="city-title">${item.city}, ${item.country}</div>
+          <div class="slider-wrapper" id="weatherSlider">
+            <div class="day-box">
+              <h3>Dün</h3>
+              <div class="emoji-large">${item.yesterdayEmoji}</div>
+              <div class="temp-large">${item.yesterday}°C</div>
+            </div>
+
+            <div class="day-box" id="todayBox">
+              <h3>Bugün</h3>
+              <div class="emoji-large">${item.todayEmoji}</div>
+              <div class="temp-large today-temp">${item.today}°C</div>
+            </div>
+
+            <div class="day-box">
+              <h3>Yarın</h3>
+              <div class="emoji-large">${item.tomorrowEmoji}</div>
+              <div class="temp-large">${item.tomorrow}°C</div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const slider = document.getElementById('weatherSlider');
+      if (!slider) return;
+
+      // Bugün kartına kaydır
+      setTimeout(() => {
+        slider.style.scrollBehavior = 'auto';
+        slider.scrollLeft = slider.offsetWidth;
+        slider.style.scrollBehavior = 'smooth';
+      }, 10);
+
+      // Drag (mouse) – SADECE BİLGİSAYAR İÇİN KALDI
+      let isDown = false, startX = 0, scrollLeft = 0;
+
+      slider.addEventListener('mousedown', (e) => {
+        isDown = true;
+        slider.style.scrollSnapType = 'none';
+        slider.style.scrollBehavior = 'auto';
+        startX = e.pageX - slider.offsetLeft;
+        scrollLeft = slider.scrollLeft;
+        resetRotationTimer();
+      });
+
+      slider.addEventListener('mouseleave', () => {
+        if (!isDown) return;
+        isDown = false;
+        slider.style.scrollBehavior = 'smooth';
+        slider.style.scrollSnapType = 'x mandatory';
+      });
+
+      slider.addEventListener('mouseup', () => {
+        if (!isDown) return;
+        isDown = false;
+        slider.style.scrollBehavior = 'smooth';
+        slider.style.scrollSnapType = 'x mandatory';
+      });
+
+      slider.addEventListener('mousemove', (e) => {
+        if (!isDown) return;
+        e.preventDefault();
+        const walk = (e.pageX - slider.offsetLeft - startX) * 1.5;
+        slider.scrollLeft = scrollLeft - walk;
+      });
+
+      // Mobilde dokunulduğunda zamanlayıcıyı sıfırlama işlemi (Kavga çıkaran swipe kodları silindi)
+      slider.addEventListener("touchstart", resetRotationTimer, { passive: true });
+    }
+
+    function startRotation() {
+      stopRotation();
+      if (searchInput.value.trim() === "") {
+        rotationTimer = setInterval(showRandomCity, 10000);
+      }
+    }
+    function stopRotation() {
+      if (rotationTimer) clearInterval(rotationTimer);
+      rotationTimer = null;
+    }
+    function resetRotationTimer() {
+      if (searchInput.value.trim() === "") startRotation();
+    }
+
+    // Concurrency limit
+    async function mapWithConcurrency(items, limit, asyncFn) {
+      const results = new Array(items.length);
+      let i = 0;
+
+      const workers = Array.from({ length: limit }, async () => {
+        while (true) {
+          const idx = i++;
+          if (idx >= items.length) break;
+          results[idx] = await asyncFn(items[idx], idx);
+        }
+      });
+
+      await Promise.all(workers);
+      return results;
+    }
+
+    function getTodayIndex(dailyTimes, utcOffsetSeconds) {
+      const localNow = new Date(Date.now() + Number(utcOffsetSeconds || 0) * 1000);
+      const todayStr = localNow.toISOString().slice(0, 10); 
+      const idx = Array.isArray(dailyTimes) ? dailyTimes.indexOf(todayStr) : -1;
+      if (idx >= 0) return idx;
+      return 1;
+    }
+
+    function saveCache(data) {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data }));
+      } catch (_) {}
+    }
+
+    function loadCache() {
+      try {
+        const raw = localStorage.getItem(CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.ts || !Array.isArray(parsed.data)) return null;
+        if (Date.now() - parsed.ts > CACHE_TTL_MS) return null;
+        return parsed;
+      } catch (_) { return null; }
+    }
+
+    async function fetchRealWeather() {
+      if (allWeatherData.length === 0) {
+        container.innerHTML = "<p style='text-align:center; color: white;'>Veriler yükleniyor... ⏳</p>";
+      }
+
+      const fetchOne = async (location) => {
+        const url =
+          `https://api.open-meteo.com/v1/forecast` +
+          `?latitude=${location.lat}` +
+          `&longitude=${location.lon}` +
+          `&daily=temperature_2m_max,weather_code` +
+          `&past_days=2` + 
+          `&forecast_days=3` + 
+          `&timezone=auto`;
+
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          const data = await res.json();
+
+          if (!data?.daily?.weather_code || !data?.daily?.temperature_2m_max || !data?.daily?.time) return null;
+
+          const codes = data.daily.weather_code.map(Number);
+          const temps = data.daily.temperature_2m_max.map(t => Math.round(Number(t)));
+          const times = data.daily.time;
+          const offset = data.utc_offset_seconds ?? 0;
+
+          const todayIdx = getTodayIndex(times, offset);
+          const yIdx = todayIdx - 1;
+          const tIdx = todayIdx;
+          const tmIdx = todayIdx + 1;
+
+          if (yIdx < 0 || tmIdx >= codes.length || tmIdx >= temps.length) return null;
+
+          return {
+            city: location.city,
+            country: location.country,
+            todayCode: codes[tIdx],
+            yesterday: temps[yIdx], yesterdayEmoji: getWeatherEmoji(codes[yIdx]),
+            today: temps[tIdx], todayEmoji: getWeatherEmoji(codes[tIdx]),
+            tomorrow: temps[tmIdx], tomorrowEmoji: getWeatherEmoji(codes[tmIdx])
+          };
+        } catch (_) { return null; }
+      };
+
+      const results = await mapWithConcurrency(cities, 6, fetchOne);
+      const cleaned = results.filter(Boolean);
+
+      if (cleaned.length > 0) {
+        allWeatherData = cleaned;
+        saveCache(allWeatherData);
+        const now = new Date();
+        lastUpdateText.innerText = `Son Güncelleme: ${now.toLocaleString('tr-TR')}`;
+        if (searchInput.value.trim() === "") showRandomCity();
+      } else {
+        const cached = loadCache();
+        if (cached) {
+          allWeatherData = cached.data;
+          lastUpdateText.innerText = `Son Güncelleme (cache): ${new Date(cached.ts).toLocaleString('tr-TR')}`;
+          if (searchInput.value.trim() === "") showRandomCity();
+        } else {
+          container.innerHTML = "<p style='text-align:center; color: white;'>Veriler alınamadı. İnternet/API kontrol et.</p>";
+        }
+      }
+    }
+
+    searchInput.addEventListener('input', (e) => {
+      const searchText = e.target.value.toLocaleLowerCase('tr-TR');
+      if (searchText === "") {
+        showRandomCity();
+        startRotation();
+      } else {
+        const filteredData = allWeatherData.filter(item =>
+          item.city.toLocaleLowerCase('tr-TR').includes(searchText) ||
+          item.country.toLocaleLowerCase('tr-TR').includes(searchText)
+        );
+        displayGridWeather(filteredData);
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopRotation();
+      else startRotation();
+    });
+
+    preloadBackgrounds();
+    bgA.style.backgroundImage = `url("./assets/bg/cloudy.webp")`;
+
+    const cached = loadCache();
+    if (cached) {
+      allWeatherData = cached.data;
+      lastUpdateText.innerText = `Son Güncelleme (cache): ${new Date(cached.ts).toLocaleString('tr-TR')}`;
+      showRandomCity();
+    } else {
+      setBackgroundByCode(2);
+    }
+
+    fetchRealWeather();
+    setInterval(fetchRealWeather, 3600000);
+    startRotation();
+  </script>
+</body>
+</html>
